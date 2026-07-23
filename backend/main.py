@@ -125,6 +125,83 @@ def detect_goal(text: str) -> Optional[str]:
     return None
 
 
+GOAL_SWITCH_PHRASES = [
+    "switch to", "switch my goal to", "change to", "change goal to",
+    "change my goal to", "switch from", "move to", "want to switch",
+    "want to change", "now i want", "i want to switch", "i want to change",
+]
+
+GOAL_SWITCH_CONFIRMATIONS = {
+    "neet": (
+        "Done! Switched your goal to **NEET** 🎯\n\n"
+        "I'm now set up to help with everything NEET:\n"
+        "- NEET Plus plans & pricing\n"
+        "- Exam dates, syllabus & cutoffs\n"
+        "- Free NEET classes & mock tests\n\n"
+        "What would you like to know?"
+    ),
+    "jee": (
+        "Done! Switched your goal to **JEE** 🎯\n\n"
+        "Ready to help with JEE prep:\n"
+        "- JEE Plus plans & pricing\n"
+        "- JEE Main / Advanced dates & pattern\n"
+        "- Free JEE classes & mocks\n\n"
+        "What would you like to know?"
+    ),
+    "upsc": (
+        "Done! Switched your goal to **UPSC** 🎯\n\n"
+        "Here's what I can help with for UPSC:\n"
+        "- UPSC Plus plans & pricing\n"
+        "- Prelims / Mains dates & syllabus\n"
+        "- Free UPSC classes & answer writing practice\n\n"
+        "What would you like to know?"
+    ),
+    "ssc": (
+        "Done! Switched your goal to **SSC** 🎯\n\n"
+        "Ready for SSC prep:\n"
+        "- SSC Plus plans & pricing\n"
+        "- Exam dates & tier pattern\n"
+        "- Free SSC classes & daily quizzes\n\n"
+        "What would you like to know?"
+    ),
+    "gate": (
+        "Done! Switched your goal to **GATE** 🎯\n\n"
+        "Here's what I can help with for GATE:\n"
+        "- GATE Plus plans & pricing\n"
+        "- Exam dates & subject-wise pattern\n"
+        "- Free GATE classes & previous year solutions\n\n"
+        "What would you like to know?"
+    ),
+    "clat": (
+        "Done! Switched your goal to **CLAT** 🎯\n\n"
+        "Ready to help with CLAT prep:\n"
+        "- CLAT Plus plans & pricing\n"
+        "- Exam dates & pattern\n"
+        "- Free CLAT classes & mocks\n\n"
+        "What would you like to know?"
+    ),
+    "ca": (
+        "Done! Switched your goal to **CA** 🎯\n\n"
+        "Here's what I can help with for CA:\n"
+        "- CA Plus plans & pricing\n"
+        "- Foundation / Inter / Final schedule\n"
+        "- Free CA classes & subject resources\n\n"
+        "What would you like to know?"
+    ),
+}
+
+
+def detect_goal_switch(text: str) -> Optional[str]:
+    """Detect if the user intends to switch their exam goal."""
+    text_lower = text.lower()
+    if any(phrase in text_lower for phrase in GOAL_SWITCH_PHRASES):
+        return detect_goal(text)
+    return None
+
+
+VALID_GOALS = {"neet", "jee", "upsc", "ssc", "gate", "clat", "ca"}
+
+
 class ChatRequest(BaseModel):
     message: str
     session_id: str
@@ -135,6 +212,11 @@ class ChatResponse(BaseModel):
     reply: str
     quick_replies: list[str]
     session_id: str
+
+
+class GoalUpdateRequest(BaseModel):
+    session_id: str
+    goal: str
 
 
 @app.get("/api/health")
@@ -152,10 +234,31 @@ async def chat(req: ChatRequest):
 
     session = sessions[session_id]
 
-    # Update goal if provided or detected
+    # 1. Explicit goal from client (e.g. dropdown picker) — highest priority
     if req.goal:
         session["goal"] = req.goal
-    elif not session["goal"]:
+
+    # 2. Natural language goal switch — skip Bedrock, return scripted confirmation
+    if not req.goal:
+        switch_goal = detect_goal_switch(req.message)
+        if switch_goal and switch_goal != session["goal"]:
+            session["goal"] = switch_goal
+            reply_text = GOAL_SWITCH_CONFIRMATIONS.get(
+                switch_goal,
+                f"Done! Switched your goal to **{switch_goal.upper()}**. What would you like to know?",
+            )
+            session["messages"].append({"role": "user", "content": [{"text": req.message}]})
+            session["messages"].append({"role": "assistant", "content": [{"text": reply_text}]})
+            if len(session["messages"]) > MAX_HISTORY:
+                session["messages"] = session["messages"][-MAX_HISTORY:]
+            return ChatResponse(
+                reply=reply_text,
+                quick_replies=get_quick_replies(req.message, reply_text),
+                session_id=session_id,
+            )
+
+    # 3. First-time goal detection from message keywords
+    if not session["goal"]:
         detected = detect_goal(req.message)
         if detected:
             session["goal"] = detected
@@ -194,3 +297,22 @@ async def chat(req: ChatRequest):
         quick_replies=quick_replies,
         session_id=session_id,
     )
+
+
+@app.patch("/api/session/goal")
+async def update_session_goal(req: GoalUpdateRequest):
+    """Directly update a session's goal — no LLM call. Used by scripted goal-switch flows."""
+    goal = req.goal.lower()
+    if goal not in VALID_GOALS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid goal '{goal}'. Valid goals: {', '.join(sorted(VALID_GOALS))}",
+        )
+    if req.session_id not in sessions:
+        sessions[req.session_id] = {"messages": [], "goal": None}
+    sessions[req.session_id]["goal"] = goal
+    confirmation = GOAL_SWITCH_CONFIRMATIONS.get(
+        goal,
+        f"Done! Your goal is now set to **{goal.upper()}**. What would you like to know?",
+    )
+    return {"session_id": req.session_id, "goal": goal, "message": confirmation}
