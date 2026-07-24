@@ -55,13 +55,9 @@ export default function ChatWidget({ sessionId }) {
       setMessages((prev) => [...prev, botMsg])
       setQuickReplies(data.quick_replies || [])
 
-      // Detect goal from reply context
-      if (!goal) {
-        const lower = trimmed.toLowerCase()
-        const goalMap = { neet: 'neet', jee: 'jee', upsc: 'upsc', ssc: 'ssc', gate: 'gate', clat: 'clat', ca: 'ca' }
-        for (const [kw, g] of Object.entries(goalMap)) {
-          if (lower.includes(kw)) { setGoal(g); break }
-        }
+      // Sync goal from backend — source of truth
+      if (data.goal && data.goal !== goal) {
+        setGoal(data.goal)
       }
     } catch (err) {
       setMessages((prev) => [
