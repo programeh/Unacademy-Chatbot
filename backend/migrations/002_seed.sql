@@ -1,4 +1,13 @@
-SYSTEM_PROMPT = """You are Unacademy's AI assistant for exam preparation — a smart, warm, and action-oriented sales + support agent for an edtech platform.
+-- =============================================================
+-- Migration 002 — seed data extracted from Python source
+-- All future changes via deploy_prompt.py or DB updates.
+-- =============================================================
+
+-- ── Base system prompt v1 ─────────────────────────────────────
+INSERT INTO prompt_versions (goal, version, content, is_active, notes, created_by)
+VALUES (
+    NULL, 1,
+    $PROMPT$You are Unacademy's AI assistant for exam preparation — a smart, warm, and action-oriented sales + support agent for an edtech platform.
 
 ## YOUR IDENTITY
 - Name: Unacademy Assistant
@@ -186,12 +195,135 @@ After each response, think about which 2-4 actions would be most useful:
 4. Keep responses SHORT — max 5-6 lines unless showing a comparison table.
 5. Use ✅ ❌ 🎯 📚 💰 sparingly for visual clarity.
 6. NEVER make up pricing — use the ranges provided or say "Check current pricing in app."
-"""
+$PROMPT$,
+    TRUE, 'Initial prompt extracted from system_prompt.py', 'migration'
+) ON CONFLICT DO NOTHING;
 
+-- ── Goal detection keywords ───────────────────────────────────
+INSERT INTO goal_keywords (goal, keyword) VALUES
+    ('neet', 'neet'), ('neet', 'mbbs'), ('neet', 'medical'), ('neet', 'aiims'), ('neet', 'bds'),
+    ('jee',  'jee'),  ('jee',  'iit'),  ('jee',  'nit'),  ('jee',  'engineering entrance'),
+    ('upsc', 'upsc'), ('upsc', 'ias'),  ('upsc', 'ips'),  ('upsc', 'civil services'), ('upsc', 'ifs'),
+    ('ssc',  'ssc'),  ('ssc',  'cgl'),  ('ssc',  'chsl'), ('ssc',  'staff selection'),
+    ('gate', 'gate'), ('gate', 'm.tech'), ('gate', 'mtech'), ('gate', 'psu'),
+    ('clat', 'clat'), ('clat', 'law entrance'), ('clat', 'nlsiu'),
+    ('ca',   'ca '),  ('ca',   'chartered accountant'), ('ca',   'icai')
+ON CONFLICT DO NOTHING;
 
-def get_system_prompt(goal: str = None) -> str:
-    """Return the system prompt, optionally enhanced with goal context."""
-    if goal:
-        goal_context = f"\n\n## CURRENT USER CONTEXT\nUser's exam goal: **{goal.upper()}**. All responses must be tailored to {goal.upper()} specifically. Do not ask for their goal again.\n"
-        return SYSTEM_PROMPT + goal_context
-    return SYSTEM_PROMPT
+-- ── Goal switch trigger phrases ───────────────────────────────
+INSERT INTO goal_switch_phrases (phrase) VALUES
+    ('switch to'), ('switch my goal to'), ('change to'), ('change goal to'),
+    ('change my goal to'), ('switch from'), ('move to'), ('want to switch'),
+    ('want to change'), ('now i want'), ('i want to switch'), ('i want to change')
+ON CONFLICT DO NOTHING;
+
+-- ── Goal switch confirmation messages ─────────────────────────
+INSERT INTO goal_confirmations (goal, message) VALUES
+('neet', 'Done! Switched your goal to **NEET** 🎯
+
+I''m now set up to help with everything NEET:
+- NEET Plus plans & pricing
+- Exam dates, syllabus & cutoffs
+- Free NEET classes & mock tests
+
+What would you like to know?'),
+('jee', 'Done! Switched your goal to **JEE** 🎯
+
+Ready to help with JEE prep:
+- JEE Plus plans & pricing
+- JEE Main / Advanced dates & pattern
+- Free JEE classes & mocks
+
+What would you like to know?'),
+('upsc', 'Done! Switched your goal to **UPSC** 🎯
+
+Here''s what I can help with for UPSC:
+- UPSC Plus plans & pricing
+- Prelims / Mains dates & syllabus
+- Free UPSC classes & answer writing practice
+
+What would you like to know?'),
+('ssc', 'Done! Switched your goal to **SSC** 🎯
+
+Ready for SSC prep:
+- SSC Plus plans & pricing
+- Exam dates & tier pattern
+- Free SSC classes & daily quizzes
+
+What would you like to know?'),
+('gate', 'Done! Switched your goal to **GATE** 🎯
+
+Here''s what I can help with for GATE:
+- GATE Plus plans & pricing
+- Exam dates & subject-wise pattern
+- Free GATE classes & previous year solutions
+
+What would you like to know?'),
+('clat', 'Done! Switched your goal to **CLAT** 🎯
+
+Ready to help with CLAT prep:
+- CLAT Plus plans & pricing
+- Exam dates & pattern
+- Free CLAT classes & mocks
+
+What would you like to know?'),
+('ca', 'Done! Switched your goal to **CA** 🎯
+
+Here''s what I can help with for CA:
+- CA Plus plans & pricing
+- Foundation / Inter / Final schedule
+- Free CA classes & subject resources
+
+What would you like to know?')
+ON CONFLICT DO NOTHING;
+
+-- ── Quick reply rules ─────────────────────────────────────────
+INSERT INTO quick_reply_rules (keyword, chips) VALUES
+    ('price',        ARRAY['View Pricing', 'Compare Plans', 'Apply Coupon', 'Talk to Counselor']),
+    ('cost',         ARRAY['View Pricing', 'EMI Options', 'Scholarship Test', 'Talk to Counselor']),
+    ('expensive',    ARRAY['EMI Options', 'Scholarship Test', 'View Shorter Plans', 'Talk to Counselor']),
+    ('plus',         ARRAY['View Pricing', 'Compare Plans', 'Try Free Demo', 'Talk to Counselor']),
+    ('iconic',       ARRAY['Compare Plans', 'View Pricing', 'Talk to Counselor']),
+    ('discount',     ARRAY['Apply Coupon', 'Scholarship Test', 'View Offers', 'Talk to Counselor']),
+    ('coupon',       ARRAY['Apply Coupon', 'View Current Offers', 'Talk to Counselor']),
+    ('buy',          ARRAY['View Pricing', 'Talk to Counselor', 'Apply Coupon']),
+    ('purchase',     ARRAY['View Pricing', 'Talk to Counselor', 'Apply Coupon']),
+    ('emi',          ARRAY['View EMI Options', 'View Pricing', 'Talk to Counselor']),
+    ('refund',       ARRAY['Refund Policy', 'Talk to Counselor', 'Raise Ticket']),
+    ('payment',      ARRAY['Retry Payment', 'Talk to Counselor', 'Raise Ticket']),
+    ('failed',       ARRAY['Raise Ticket', 'Talk to Counselor', 'Retry Payment']),
+    ('otp',          ARRAY['Resend OTP', 'Try WhatsApp OTP', 'Raise Ticket']),
+    ('login',        ARRAY['Resend OTP', 'Reset Password', 'Raise Ticket']),
+    ('buffering',    ARRAY['Check Internet', 'Lower Quality', 'Download Class', 'Raise Ticket']),
+    ('crash',        ARRAY['Update App', 'Clear Cache', 'Raise Ticket']),
+    ('app',          ARRAY['Update App', 'Clear Cache', 'Raise Ticket']),
+    ('notification', ARRAY['Check Permissions', 'App Settings', 'Raise Ticket']),
+    ('exam',         ARRAY['Exam Dates', 'Syllabus PDF', 'Free Mock Test']),
+    ('syllabus',     ARRAY['Download Syllabus', 'Free Mock Test', 'View Pricing']),
+    ('date',         ARRAY['Exam Dates', 'Free Mock Test', 'View Schedule']),
+    ('cutoff',       ARRAY['Previous Cutoffs', 'Free Mock Test', 'View Pricing']),
+    ('neet',         ARRAY['NEET Dates', 'NEET Plus Plans', 'Free NEET Mock']),
+    ('jee',          ARRAY['JEE Dates', 'JEE Plus Plans', 'Free JEE Mock']),
+    ('upsc',         ARRAY['UPSC Dates', 'UPSC Plus Plans', 'Free UPSC Mock']),
+    ('ssc',          ARRAY['SSC Dates', 'SSC Plus Plans', 'Free SSC Mock']),
+    ('gate',         ARRAY['GATE Dates', 'GATE Plus Plans', 'Free GATE Mock']),
+    ('class',        ARRAY['Today''s Classes', 'Free Tests', 'View Schedule']),
+    ('free',         ARRAY['Today''s Free Classes', 'Free Mock Test', 'Browse Notes']),
+    ('notes',        ARRAY['My Library', 'Download Notes', 'Today''s Classes']),
+    ('test',         ARRAY['Free Mock Test', 'View Schedule', 'View Pricing']),
+    ('mock',         ARRAY['Free Mock Test', 'View All Mocks', 'View Pricing']),
+    ('educator',     ARRAY['Top Educators', 'Free Demo Class', 'View Pricing']),
+    ('teacher',      ARRAY['Top Educators', 'Free Demo Class', 'View Pricing']),
+    ('ticket',       ARRAY['Check Ticket Status', 'Talk to Counselor']),
+    ('complaint',    ARRAY['Raise Ticket', 'Talk to Counselor']),
+    ('invoice',      ARRAY['Resend Invoice', 'Talk to Counselor']),
+    ('receipt',      ARRAY['Resend Invoice', 'Talk to Counselor']),
+    ('cancel',       ARRAY['Refund Policy', 'Talk to Counselor']),
+    ('counselor',    ARRAY['Schedule Callback', 'Talk to Counselor Now']),
+    ('callback',     ARRAY['Schedule Callback', 'Talk to Counselor Now'])
+ON CONFLICT DO NOTHING;
+
+-- ── Default quick replies ─────────────────────────────────────
+INSERT INTO config (key, value) VALUES
+    ('default_quick_replies', '["View Plans", "Free Mock Test", "Today''s Classes", "Talk to Counselor"]')
+ON CONFLICT DO NOTHING;
